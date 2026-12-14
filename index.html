@@ -79,6 +79,16 @@
       border-color: #bbf7d0;
     }
 
+    /* 訓練前預覽：該代號需要打開傘子的拍子 */
+    .beat-square.is-preview-open {
+      background-color: #fff1ed;
+      border-color: #c84b31;
+      box-shadow: inset 0 0 0 1px rgba(200, 75, 49, 0.2);
+    }
+    .beat-square.is-preview-open span {
+      color: #c84b31;
+    }
+
     /* 出錯閃爍紅框 */
     .beat-square.is-error {
       border-color: #ef4444 !important;
@@ -243,7 +253,7 @@
             <h2 class="text-base sm:text-lg font-black text-[#1f2421]">拍子方格（純盲測）</h2>
             <span id="beatTotalBadge" class="text-xs font-bold px-2 py-0.5 rounded-full bg-stone-100 text-stone-600">共 7 拍</span>
           </div>
-          <p class="text-xs text-[#5c635f] mt-0.5">每行 8 拍（1234・5678），綠框亮起時請依記憶操作紙油傘</p>
+          <p class="text-xs text-[#5c635f] mt-0.5">每行 8 拍（流水號），開始前亮起需打開傘子的拍子，開始後即清除提示進入純盲測</p>
         </div>
       </div>
 
@@ -310,14 +320,14 @@
     // 1. Hardcode 舞步陣列與固定節拍參數
     // =========================================================================
     const CHOREOGRAPHY = [
-      "DE", "CDEF", "BCDEFG", "ABCDEFGH", "ABCFGH", "ABGH", "AH", "",
-      "AB", "BC", "CD", "DE", "EF", "FG", "GH", "H",
-      "GH", "FG", "EF", "DE", "CD", "BC", "AB", "A",
-      "ACEG", "", "BDFH", "", "ACEG", "BDFH", "ACEG", "BDFH"
+      "DELM", "DELMCFKN", "DELMCFKNBGJO", "DELMCFKNBGJOAHIP", "CFKNBGJOAHIP", "BGJOAHIP", "AHIP", "",
+      "I", "AIJ", "ABJK", "BCKL", "CDLM", "DEMN", "EFNO", "FGOP",
+      "GHNO", "FGMN", "EFLM", "DEKL", "CDJK", "BCIJ", "ABI", "A",
+      "BDFHIKMO", "ACEGJLNP", "", "BDFHIKMO", "ACEGJLNP", "BDFHIKMO", "ACEGJLNP", "ABCDEFGHIJKLMNOP"
     ];
 
-    // 固定速度：100 BPM，4/4 拍（每拍 600ms），必有 4 拍預備拍
-    const BPM = 100;
+    // 固定速度：88 BPM，4/4 拍，必有 4 拍預備拍
+    const BPM = 88;
     const BEAT_MS = (60 / BPM) * 1000;
     const COUNT_IN_BEATS = 4;
 
@@ -487,6 +497,7 @@
       } else {
         resetUmbrellaState();
         clearBeatHighlights();
+        applyPreviewHighlights();
       }
       renderCodeModalGrid();
     }
@@ -526,10 +537,8 @@
     }
 
     function getDanceBeatLabel(index) {
-      const rowIndex = Math.floor(index / 8);
-      const posInRow = index % 8;
-      // 每行第 1 拍顯示行數（1, 2, 3, 4...），其餘顯示 2, 3, 4, 5, 6, 7, 8
-      return posInRow === 0 ? String(rowIndex + 1) : String(posInRow + 1);
+      // 以流水號顯示拍子（1, 2, 3, ...）
+      return String(index + 1);
     }
 
     function renderBeatGrid() {
@@ -585,7 +594,20 @@
       for (let i = 0; i < CHOREOGRAPHY.length; i++) {
         const el = document.getElementById(`beat-square-${i}`);
         if (el) {
-          el.classList.remove('is-active', 'is-passed', 'is-error');
+          el.classList.remove('is-active', 'is-passed', 'is-error', 'is-preview-open');
+        }
+      }
+    }
+
+    function applyPreviewHighlights() {
+      for (let i = 0; i < CHOREOGRAPHY.length; i++) {
+        const el = document.getElementById(`beat-square-${i}`);
+        if (el) {
+          if (shouldBeOpenOnBeat(i)) {
+            el.classList.add('is-preview-open');
+          } else {
+            el.classList.remove('is-preview-open');
+          }
         }
       }
     }
@@ -784,6 +806,7 @@
         hideStatusPopup();
       }
       clearBeatHighlights();
+      applyPreviewHighlights();
       resetUmbrellaState();
       updateStartStopButton();
     }
@@ -843,6 +866,7 @@
     openCodeModalBtn.addEventListener('click', openCodeModal);
     closeCodeModalBtn.addEventListener('click', closeCodeModal);
 
+    // 綁定「開始訓練 / 停止訓練」按鈕點擊事件
     startStopBtn.addEventListener('click', () => {
       if (isRunning) {
         stopTraining();
@@ -859,7 +883,13 @@
       startTraining();
     });
 
-    statusCloseBtn.addEventListener('click', hideStatusPopup);
+    statusCloseBtn.addEventListener('click', () => {
+      hideStatusPopup();
+      if (!isRunning) {
+        clearBeatHighlights();
+        applyPreviewHighlights();
+      }
+    });
 
     // 鍵盤快捷鍵：Space 開始/停止、A 打開傘子、D 關閉傘子
     document.addEventListener('keydown', (e) => {
@@ -891,6 +921,7 @@
       headerCodeBadge.textContent = selectedCode;
       playerCodeLabel.textContent = selectedCode;
       renderBeatGrid();
+      applyPreviewHighlights();
       renderCodeModalGrid();
       resetUmbrellaState();
       // 載入時自動彈出選擇學生代號視窗
