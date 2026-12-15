@@ -60,6 +60,8 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
+      padding: 2px;
+      overflow: hidden;
       transition: transform 0.1s ease, border-color 0.1s ease, background-color 0.15s ease, box-shadow 0.1s ease;
       user-select: none;
     }
@@ -156,7 +158,7 @@
 
     @media (max-width: 640px) {
       .beat-row {
-        gap: 12px;
+        gap: 10px;
       }
       .beat-group {
         padding: 2px;
@@ -245,15 +247,15 @@
       </div>
     </section>
 
-    <!-- 3. 最下方：拍子方格陣列 (4+4 分組，流水號，開始前預覽亮燈) -->
+    <!-- 3. 最下方：拍子方格陣列 (4+4 分組，直接顯示陣列內容，開始前預覽亮燈) -->
     <section class="bg-white rounded-2xl border border-[#e6e0d6] shadow-sm p-4 sm:p-6">
       <div class="flex items-center justify-between gap-3 mb-4">
         <div>
           <div class="flex items-center gap-2">
-            <h2 class="text-base sm:text-lg font-black text-[#1f2421]">拍子方格（純盲測）</h2>
-            <span id="beatTotalBadge" class="text-xs font-bold px-2 py-0.5 rounded-full bg-stone-100 text-stone-600">共 32 拍</span>
+            <h2 class="text-base sm:text-lg font-black text-[#1f2421]">拍子方格</h2>
+            <span id="beatTotalBadge" class="text-xs font-bold px-2 py-0.5 rounded-full bg-stone-100 text-stone-600">共 48 拍</span>
           </div>
-          <p class="text-xs text-[#5c635f] mt-0.5">每行 8 拍（流水號），開始前亮起需打開傘子的拍子，開始後即清除提示進入純盲測</p>
+          <p class="text-xs text-[#5c635f] mt-0.5">每行 8 拍（4+4 分組），開始前亮起需打開傘子的拍子，開始後即清除亮燈提示</p>
         </div>
       </div>
 
@@ -267,6 +269,7 @@
 
   <footer class="max-w-4xl w-full mx-auto px-4 py-4 text-center text-xs text-[#5c635f]">
     88 BPM・4/4 拍・必備 4 拍預備拍｜快捷鍵：<kbd class="px-1.5 py-0.5 bg-white border border-[#e6e0d6] rounded font-mono">Space</kbd> 開始／停止・<kbd class="px-1.5 py-0.5 bg-white border border-[#e6e0d6] rounded font-mono">A</kbd> 打開傘子・<kbd class="px-1.5 py-0.5 bg-white border border-[#e6e0d6] rounded font-mono">D</kbd> 關閉傘子
+    <button id="hiddenPreviewBtn" type="button" class="ml-2 text-[#5c635f]/25 hover:text-[#5c635f] transition-colors cursor-pointer select-none focus:outline-none">預覽</button>
   </footer>
 
   <!-- ===================================================================== -->
@@ -317,31 +320,30 @@
 
   <script>
     // =========================================================================
-    // 1. Hardcode 舞步陣列與固定節拍參數
+    // 1. 舞步陣列設定（手動更新區：每個元素代表一拍，4/4 拍，88 BPM）
     // =========================================================================
     const CHOREOGRAPHY = [
-      45, 4536, 453627, 45362718, 362718, 2718, 18, "",
+      12345678, 12345678, "", "", 1234, "", 5678, "",
+      1357, "", 2468, "", 1357, 2468, 1357, 2468,
       12, 23, 34, 45, 56, 67, 78, 8,
       78, 67, 56, 45, 34, 23, 12, 1,
-      1357, "", 2468, "", 1357, 2468, 1357, 2468
+      45, 3456, 234567, 12345678, 123678, 1278, 18, "",
+      45, 3456, 234567, 12345678, 123678, 1278, 18, ""
     ];
 
-    // 固定速度：88 BPM，4/4 拍，必有 4 拍預備拍
     const BPM = 88;
-    const BEAT_MS = (60 / BPM) * 1000;
-    const COUNT_IN_BEATS = 4;
+    const BEAT_DURATION_MS = (60 / BPM) * 1000; // 約 681.82 ms 一拍
 
     // =========================================================================
-    // 2. 系統狀態變數
+    // 2. 狀態變數
     // =========================================================================
-    let selectedCode = '1';
+    let selectedCode = "1";
     let isRunning = false;
-    let isCountingIn = false;
-    let isHandlingMistake = false;
+    let isPreviewMode = false;
+    let isCountIn = false;
+    let currentBeatIndex = -1; // 0 ~ CHOREOGRAPHY.length - 1
+    let countInBeat = 0;       // 1 ~ 4
     let isUmbrellaOpen = false;
-    let currentBeatIndex = -1;
-    let countInStep = 0;
-
     let beatTimer = null;
     let restartTimer = null;
     let audioCtx = null;
@@ -351,8 +353,12 @@
     // =========================================================================
     const mainContainer = document.getElementById('mainContainer');
     const openCodeModalBtn = document.getElementById('openCodeModalBtn');
+    const closeCodeModalBtn = document.getElementById('closeCodeModalBtn');
+    const codeModal = document.getElementById('codeModal');
+    const modalCodeGrid = document.getElementById('modalCodeGrid');
     const headerCodeBadge = document.getElementById('headerCodeBadge');
     const playerCodeLabel = document.getElementById('playerCodeLabel');
+
     const startStopBtn = document.getElementById('startStopBtn');
     const startStopIcon = document.getElementById('startStopIcon');
     const startStopText = document.getElementById('startStopText');
@@ -364,10 +370,7 @@
 
     const beatTotalBadge = document.getElementById('beatTotalBadge');
     const beatGridContainer = document.getElementById('beatGridContainer');
-
-    const codeModal = document.getElementById('codeModal');
-    const closeCodeModalBtn = document.getElementById('closeCodeModalBtn');
-    const modalCodeGrid = document.getElementById('modalCodeGrid');
+    const hiddenPreviewBtn = document.getElementById('hiddenPreviewBtn');
 
     const countInDisplay = document.getElementById('countInDisplay');
     const countInNumber = document.getElementById('countInNumber');
@@ -382,9 +385,9 @@
     const statusCloseBtn = document.getElementById('statusCloseBtn');
 
     // =========================================================================
-    // 4. Web Audio API 節拍器與操作音效
+    // 4. Web Audio API 節拍器音效
     // =========================================================================
-    function ensureAudioContext() {
+    function initAudio() {
       if (!audioCtx) {
         const AudioContextClass = window.AudioContext || window.webkitAudioContext;
         if (AudioContextClass) {
@@ -396,111 +399,114 @@
       }
     }
 
-    function playTone(freq, duration, type = 'sine', volume = 0.18, delay = 0) {
-      if (!audioCtx) return;
-      const now = audioCtx.currentTime + delay;
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(freq, now);
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.exponentialRampToValueAtTime(volume, now + 0.01);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start(now);
-      osc.stop(now + duration + 0.02);
-    }
+    function playClickSound(type = 'normal') {
+      try {
+        initAudio();
+        if (!audioCtx) return;
 
-    function playBeatClick(isAccent, isCountIn = false) {
-      ensureAudioContext();
-      if (isCountIn) {
-        playTone(isAccent ? 1050 : 720, 0.09, 'triangle', isAccent ? 0.24 : 0.16);
-      } else {
-        playTone(isAccent ? 880 : 620, 0.08, 'sine', isAccent ? 0.22 : 0.14);
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+
+        if (type === 'accent') {
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(1046.5, now); // C6 重拍
+        } else if (type === 'countin') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(659.25, now); // E5 預備拍
+        } else if (type === 'error') {
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(165, now);
+          osc.frequency.linearRampToValueAtTime(110, now + 0.28);
+        } else if (type === 'success') {
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(523.25, now);
+          osc.frequency.setValueAtTime(659.25, now + 0.1);
+          osc.frequency.setValueAtTime(783.99, now + 0.2);
+          osc.frequency.setValueAtTime(1046.5, now + 0.3);
+        } else {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(783.99, now); // G5 一般拍
+        }
+
+        const duration = type === 'error' ? 0.3 : (type === 'success' ? 0.45 : 0.08);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.exponentialRampToValueAtTime(type === 'error' ? 0.25 : 0.18, now + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        osc.start(now);
+        osc.stop(now + duration + 0.02);
+      } catch (e) {
+        // 忽略瀏覽器音效自動播放限制錯誤
       }
-    }
-
-    function playActionSound(isOpen) {
-      ensureAudioContext();
-      if (isOpen) {
-        playTone(523.25, 0.08, 'triangle', 0.14, 0);
-        playTone(659.25, 0.1, 'triangle', 0.14, 0.04);
-      } else {
-        playTone(440, 0.08, 'triangle', 0.12, 0);
-        playTone(329.63, 0.1, 'triangle', 0.12, 0.04);
-      }
-    }
-
-    function playErrorSound() {
-      ensureAudioContext();
-      playTone(190, 0.18, 'sawtooth', 0.22, 0);
-      playTone(145, 0.28, 'sawtooth', 0.22, 0.12);
-    }
-
-    function playSuccessSound() {
-      ensureAudioContext();
-      playTone(523.25, 0.12, 'triangle', 0.2, 0);
-      playTone(659.25, 0.12, 'triangle', 0.2, 0.1);
-      playTone(783.99, 0.15, 'triangle', 0.2, 0.2);
-      playTone(1046.5, 0.35, 'triangle', 0.22, 0.32);
     }
 
     // =========================================================================
-    // 5. 學生代號擷取與彈窗控制
+    // 5. 資料解析與拍子方格渲染
     // =========================================================================
     function getAvailableStudentCodes() {
       const codeSet = new Set();
-      CHOREOGRAPHY.forEach((entry) => {
-        const normalized = String(entry ?? '').replace(/[^0-9]/g, '');
-        for (const ch of normalized) {
-          codeSet.add(ch);
+      CHOREOGRAPHY.forEach(item => {
+        const str = String(item ?? "");
+        for (const ch of str) {
+          if (/[0-9]/.test(ch)) {
+            codeSet.add(ch);
+          }
         }
       });
-      const sorted = Array.from(codeSet).sort((a, b) => Number(a) - Number(b));
-      return sorted.length > 0 ? sorted : ['1', '2', '3', '4', '5', '6', '7', '8'];
+      if (codeSet.size === 0) {
+        return ["1", "2", "3", "4", "5", "6", "7", "8"];
+      }
+      return Array.from(codeSet).sort((a, b) => Number(a) - Number(b));
     }
 
-    function renderCodeModalGrid() {
+    function shouldBeOpenOnBeat(beatIndex, code) {
+      if (beatIndex < 0 || beatIndex >= CHOREOGRAPHY.length) return false;
+      const beatStr = String(CHOREOGRAPHY[beatIndex] ?? "");
+      return beatStr.includes(String(code));
+    }
+
+    function renderCodeModal() {
       const codes = getAvailableStudentCodes();
       if (!codes.includes(selectedCode)) {
         selectedCode = codes[0];
       }
 
       modalCodeGrid.innerHTML = '';
-      codes.forEach((code) => {
+      codes.forEach(code => {
         const isSelected = code === selectedCode;
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.textContent = code;
         btn.className = isSelected
-          ? 'py-3.5 rounded-2xl font-black text-2xl bg-[#c84b31] text-white shadow-md shadow-[#c84b31]/30 border-2 border-[#a63a24] transition active:scale-95'
-          : 'py-3.5 rounded-2xl font-black text-2xl bg-[#faf8f5] hover:bg-stone-100 text-[#1f2421] border-2 border-[#e6e0d6] hover:border-[#c84b31]/50 transition active:scale-95';
+          ? 'py-4 rounded-2xl bg-[#c84b31] text-white text-2xl font-black shadow-md shadow-[#c84b31]/30 ring-2 ring-[#c84b31] ring-offset-2 transition active:scale-95'
+          : 'py-4 rounded-2xl bg-[#faf8f5] hover:bg-stone-100 text-[#1f2421] border border-[#e6e0d6] text-2xl font-black transition active:scale-95';
 
         btn.addEventListener('click', () => {
-          selectStudentCode(code);
+          selectedCode = code;
+          updateSelectedCodeUI();
           closeCodeModal();
+          if (isRunning) {
+            stopTraining();
+          } else {
+            updateBeatGridHighlights();
+          }
         });
+
         modalCodeGrid.appendChild(btn);
       });
     }
 
-    function selectStudentCode(code) {
-      if (isRunning) {
-        stopTraining();
-      }
-      selectedCode = code;
+    function updateSelectedCodeUI() {
       headerCodeBadge.textContent = selectedCode;
       playerCodeLabel.textContent = selectedCode;
-      renderCodeModalGrid();
-      updateBeatGridPreview();
     }
 
     function openCodeModal() {
-      if (isRunning) {
-        stopTraining();
-      }
-      renderCodeModalGrid();
+      renderCodeModal();
       codeModal.classList.remove('hidden');
     }
 
@@ -508,8 +514,92 @@
       codeModal.classList.add('hidden');
     }
 
+    function renderBeatGrid() {
+      beatTotalBadge.textContent = `共 ${CHOREOGRAPHY.length} 拍`;
+      beatGridContainer.innerHTML = '';
+
+      // 每行 8 拍（分為 4 + 4 兩組）
+      for (let rowStart = 0; rowStart < CHOREOGRAPHY.length; rowStart += 8) {
+        const rowEl = document.createElement('div');
+        rowEl.className = 'beat-row';
+
+        for (let groupOffset = 0; groupOffset < 8; groupOffset += 4) {
+          const groupStart = rowStart + groupOffset;
+          if (groupStart >= CHOREOGRAPHY.length) break;
+
+          const groupEl = document.createElement('div');
+          groupEl.className = 'beat-group';
+
+          for (let i = 0; i < 4; i++) {
+            const beatIdx = groupStart + i;
+            const sq = document.createElement('div');
+            sq.id = `beat-sq-${beatIdx}`;
+
+            if (beatIdx < CHOREOGRAPHY.length) {
+              sq.className = 'beat-square';
+              const rawVal = String(CHOREOGRAPHY[beatIdx] ?? "").trim();
+              const label = document.createElement('span');
+
+              if (rawVal === "") {
+                label.textContent = "—";
+                label.className = "text-stone-300 font-bold text-sm sm:text-base";
+              } else {
+                label.textContent = rawVal;
+                // 根據字數自動縮放字體大小，確保 8 位數在手機上也清晰不溢出
+                if (rawVal.length >= 7) {
+                  label.className = "font-black text-[#1f2421] text-[8px] sm:text-[11px] tracking-tighter leading-none text-center break-all";
+                } else if (rawVal.length >= 5) {
+                  label.className = "font-black text-[#1f2421] text-[10px] sm:text-xs tracking-tighter leading-none text-center";
+                } else if (rawVal.length >= 3) {
+                  label.className = "font-black text-[#1f2421] text-xs sm:text-sm tracking-tight leading-none text-center";
+                } else {
+                  label.className = "font-black text-[#1f2421] text-sm sm:text-base leading-none text-center";
+                }
+              }
+
+              sq.appendChild(label);
+            } else {
+              sq.className = 'beat-square opacity-25 pointer-events-none';
+            }
+
+            groupEl.appendChild(sq);
+          }
+
+          rowEl.appendChild(groupEl);
+        }
+
+        beatGridContainer.appendChild(rowEl);
+      }
+
+      updateBeatGridHighlights();
+    }
+
+    function updateBeatGridHighlights() {
+      for (let i = 0; i < CHOREOGRAPHY.length; i++) {
+        const sq = document.getElementById(`beat-sq-${i}`);
+        if (!sq) continue;
+
+        sq.classList.remove('is-active', 'is-passed', 'is-preview-open', 'is-error');
+
+        if (isRunning) {
+          if (!isCountIn) {
+            if (i < currentBeatIndex) {
+              sq.classList.add('is-passed');
+            } else if (i === currentBeatIndex) {
+              sq.classList.add('is-active');
+            }
+          }
+        } else {
+          // 訓練未開始前：亮起該代號需要打開傘子的拍子
+          if (shouldBeOpenOnBeat(i, selectedCode)) {
+            sq.classList.add('is-preview-open');
+          }
+        }
+      }
+    }
+
     // =========================================================================
-    // 6. 傘子視覺狀態與彈窗提示更新
+    // 6. 傘子開合視覺與狀態更新
     // =========================================================================
     function setUmbrellaState(open) {
       isUmbrellaOpen = open;
@@ -526,149 +616,8 @@
       }
     }
 
-    function updateStartStopButton() {
-      if (isRunning) {
-        startStopBtn.className = 'w-full sm:w-auto px-6 py-3.5 rounded-xl bg-stone-700 hover:bg-stone-800 text-white text-base font-extrabold shadow-md flex items-center justify-center gap-2 transition active:scale-95';
-        startStopIcon.textContent = '■';
-        startStopText.textContent = '停止訓練';
-      } else {
-        startStopBtn.className = 'w-full sm:w-auto px-6 py-3.5 rounded-xl bg-[#16a34a] hover:bg-[#15803d] text-white text-base font-extrabold shadow-md shadow-green-600/20 flex items-center justify-center gap-2 transition active:scale-95';
-        startStopIcon.textContent = '▶';
-        startStopText.textContent = '開始訓練';
-      }
-    }
-
-    function showCountIn(step) {
-      countInDisplay.classList.remove('hidden');
-      countInNumber.textContent = `預備 ${step}`;
-      countInNumber.classList.remove('count-pop');
-      void countInNumber.offsetWidth;
-      countInNumber.classList.add('count-pop');
-    }
-
-    function hideCountIn() {
-      countInDisplay.classList.add('hidden');
-    }
-
-    function showStatusPopup({ type, title, subtitle = '', actionText = '', onAction = null }) {
-      statusBanner.classList.remove('hidden');
-      statusText.textContent = title;
-
-      if (subtitle) {
-        statusSubText.textContent = subtitle;
-        statusSubText.classList.remove('hidden');
-      } else {
-        statusSubText.classList.add('hidden');
-      }
-
-      if (type === 'error') {
-        statusIcon.textContent = '❌';
-        statusCard.className = 'modal-card rounded-3xl px-6 py-6 max-w-md w-full shadow-2xl border-2 text-center space-y-3 bg-red-50 border-red-300 text-red-900';
-      } else if (type === 'success') {
-        statusIcon.textContent = '🎉';
-        statusCard.className = 'modal-card rounded-3xl px-6 py-6 max-w-md w-full shadow-2xl border-2 text-center space-y-3 bg-emerald-50 border-emerald-300 text-emerald-900';
-      } else {
-        statusIcon.textContent = '⚠️';
-        statusCard.className = 'modal-card rounded-3xl px-6 py-6 max-w-md w-full shadow-2xl border-2 text-center space-y-3 bg-amber-50 border-amber-300 text-amber-900';
-      }
-
-      if (actionText && typeof onAction === 'function') {
-        statusActionBtn.textContent = actionText;
-        statusActionBtn.onclick = () => {
-          hideStatusPopup();
-          onAction();
-        };
-        statusBtnRow.classList.remove('hidden');
-      } else {
-        statusBtnRow.classList.add('hidden');
-        statusActionBtn.onclick = null;
-      }
-    }
-
-    function hideStatusPopup() {
-      statusBanner.classList.add('hidden');
-    }
-
     // =========================================================================
-    // 7. 拍子方格生成（每行 4+4 分組，流水號，訓練前亮燈預覽）
-    // =========================================================================
-    function shouldBeOpenOnBeat(beatIdx) {
-      const entry = String(CHOREOGRAPHY[beatIdx] ?? '');
-      return entry.includes(selectedCode);
-    }
-
-    function renderBeatGrid() {
-      const totalBeats = CHOREOGRAPHY.length;
-      beatTotalBadge.textContent = `共 ${totalBeats} 拍`;
-      beatGridContainer.innerHTML = '';
-
-      const totalRows = Math.ceil(totalBeats / 8);
-
-      for (let rowIdx = 0; rowIdx < totalRows; rowIdx++) {
-        const rowEl = document.createElement('div');
-        rowEl.className = 'beat-row';
-
-        // 每行固定分為 2 組（前 4 拍 + 後 4 拍）
-        for (let groupIdx = 0; groupIdx < 2; groupIdx++) {
-          const groupStart = rowIdx * 8 + groupIdx * 4;
-          if (groupStart >= totalBeats) break;
-
-          const groupEl = document.createElement('div');
-          groupEl.className = 'beat-group';
-
-          for (let i = 0; i < 4; i++) {
-            const beatIdx = groupStart + i;
-            const square = document.createElement('div');
-
-            if (beatIdx < totalBeats) {
-              square.id = `beat-sq-${beatIdx}`;
-              square.className = 'beat-square';
-              const numSpan = document.createElement('span');
-              numSpan.className = 'text-base sm:text-xl font-black text-[#1f2421]';
-              numSpan.textContent = String(beatIdx + 1);
-              square.appendChild(numSpan);
-            } else {
-              square.className = 'beat-square opacity-25 bg-stone-100 pointer-events-none';
-            }
-
-            groupEl.appendChild(square);
-          }
-
-          rowEl.appendChild(groupEl);
-        }
-
-        beatGridContainer.appendChild(rowEl);
-      }
-
-      updateBeatGridPreview();
-    }
-
-    function clearAllBeatSquareStates() {
-      for (let i = 0; i < CHOREOGRAPHY.length; i++) {
-        const sq = document.getElementById(`beat-sq-${i}`);
-        if (sq) {
-          sq.classList.remove('is-active', 'is-passed', 'is-error', 'is-preview-open');
-        }
-      }
-    }
-
-    function updateBeatGridPreview() {
-      clearAllBeatSquareStates();
-      // 只有在未開始訓練時才亮起需打開傘子的方格；開始後清除進入純盲測
-      if (!isRunning) {
-        for (let i = 0; i < CHOREOGRAPHY.length; i++) {
-          if (shouldBeOpenOnBeat(i)) {
-            const sq = document.getElementById(`beat-sq-${i}`);
-            if (sq) {
-              sq.classList.add('is-preview-open');
-            }
-          }
-        }
-      }
-    }
-
-    // =========================================================================
-    // 8. 訓練主迴圈與嚴格開合狀態判定邏輯
+    // 7. 彈窗提示與計時器控制
     // =========================================================================
     function clearTimers() {
       if (beatTimer) {
@@ -681,149 +630,82 @@
       }
     }
 
-    function startTraining() {
-      ensureAudioContext();
-      clearTimers();
-      hideStatusPopup();
-      closeCodeModal();
-
-      isRunning = true;
-      isCountingIn = true;
-      isHandlingMistake = false;
-      currentBeatIndex = -1;
-      countInStep = 0;
-
-      setUmbrellaState(false);
-      updateStartStopButton();
-      // 清除預覽顏色，進入純盲測
-      clearAllBeatSquareStates();
-
-      runCountInStep();
+    function showCountInPopup(num) {
+      countInNumber.textContent = `預備 ${num}`;
+      countInNumber.classList.remove('count-pop');
+      void countInNumber.offsetWidth; // 重新觸發彈跳動畫
+      countInNumber.classList.add('count-pop');
+      countInDisplay.classList.remove('hidden');
     }
 
-    function stopTraining() {
+    function hideCountInPopup() {
+      countInDisplay.classList.add('hidden');
+    }
+
+    function showStatusPopup({ type, title, subtitle = '', actionLabel = '', onAction = null }) {
+      statusBanner.classList.remove('hidden');
+      statusBtnRow.classList.add('hidden');
+      statusSubText.classList.add('hidden');
+
+      if (type === 'error') {
+        statusCard.className = 'modal-card rounded-3xl px-6 py-6 max-w-md w-full shadow-2xl border-2 text-center space-y-3 bg-red-50 border-red-400 text-red-900';
+        statusIcon.textContent = '❌';
+      } else {
+        statusCard.className = 'modal-card rounded-3xl px-6 py-6 max-w-md w-full shadow-2xl border-2 text-center space-y-3 bg-emerald-50 border-emerald-400 text-emerald-950';
+        statusIcon.textContent = '🎉';
+      }
+
+      statusText.textContent = title;
+
+      if (subtitle) {
+        statusSubText.textContent = subtitle;
+        statusSubText.classList.remove('hidden');
+      }
+
+      if (actionLabel) {
+        statusActionBtn.textContent = actionLabel;
+        statusActionBtn.onclick = () => {
+          hideStatusPopup();
+          if (onAction) onAction();
+        };
+        statusBtnRow.classList.remove('hidden');
+      }
+    }
+
+    function hideStatusPopup() {
+      statusBanner.classList.add('hidden');
+    }
+
+    function updateStartStopButtonUI() {
+      if (isRunning) {
+        startStopBtn.className = 'w-full sm:w-auto px-6 py-3.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-base font-extrabold shadow-md shadow-red-600/20 flex items-center justify-center gap-2 transition active:scale-95';
+        startStopIcon.textContent = '■';
+        startStopText.textContent = isPreviewMode ? '停止預覽' : '停止訓練';
+      } else {
+        startStopBtn.className = 'w-full sm:w-auto px-6 py-3.5 rounded-xl bg-[#16a34a] hover:bg-[#15803d] text-white text-base font-extrabold shadow-md shadow-green-600/20 flex items-center justify-center gap-2 transition active:scale-95';
+        startStopIcon.textContent = '▶';
+        startStopText.textContent = '開始訓練';
+      }
+    }
+
+    // =========================================================================
+    // 8. 訓練流程、嚴格判定與隱藏預覽邏輯
+    // =========================================================================
+    function triggerErrorAndRestart(reason, failedBeatIndex = currentBeatIndex) {
       clearTimers();
       isRunning = false;
-      isCountingIn = false;
-      isHandlingMistake = false;
-      currentBeatIndex = -1;
+      isCountIn = false;
+      hideCountInPopup();
+      updateStartStopButtonUI();
 
-      hideCountIn();
-      hideStatusPopup();
-      setUmbrellaState(false);
-      updateStartStopButton();
-      // 停止後重新顯示訓練前預覽亮燈
-      updateBeatGridPreview();
-    }
+      playClickSound('error');
 
-    function runCountInStep() {
-      if (!isRunning) return;
-
-      countInStep += 1;
-      if (countInStep <= COUNT_IN_BEATS) {
-        showCountIn(countInStep);
-        playBeatClick(countInStep === 1, true);
-        beatTimer = setTimeout(runCountInStep, BEAT_MS);
-      } else {
-        isCountingIn = false;
-        hideCountIn();
-        advanceToBeat(0);
-      }
-    }
-
-    function advanceToBeat(beatIdx) {
-      if (!isRunning || isHandlingMistake) return;
-
-      // 檢查上一拍結束時傘子狀態是否正確
-      if (beatIdx > 0) {
-        const prevIdx = beatIdx - 1;
-        const expectedPrevOpen = shouldBeOpenOnBeat(prevIdx);
-        if (isUmbrellaOpen !== expectedPrevOpen) {
-          const reason = expectedPrevOpen
-            ? `第 ${prevIdx + 1} 拍出錯：漏按打開傘子！`
-            : `第 ${prevIdx + 1} 拍出錯：漏按關閉傘子！`;
-          triggerMistake(prevIdx, reason);
-          return;
+      if (failedBeatIndex >= 0 && failedBeatIndex < CHOREOGRAPHY.length) {
+        const sq = document.getElementById(`beat-sq-${failedBeatIndex}`);
+        if (sq) {
+          sq.classList.remove('is-active', 'is-passed');
+          sq.classList.add('is-error');
         }
-
-        const prevSq = document.getElementById(`beat-sq-${prevIdx}`);
-        if (prevSq) {
-          prevSq.classList.remove('is-active');
-          prevSq.classList.add('is-passed');
-        }
-      }
-
-      // 全部拍子完成！
-      if (beatIdx >= CHOREOGRAPHY.length) {
-        handleTrainingComplete();
-        return;
-      }
-
-      currentBeatIndex = beatIdx;
-      const currentSq = document.getElementById(`beat-sq-${beatIdx}`);
-      if (currentSq) {
-        currentSq.classList.add('is-active');
-        currentSq.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      }
-
-      playBeatClick(beatIdx % 4 === 0, false);
-
-      beatTimer = setTimeout(() => {
-        advanceToBeat(beatIdx + 1);
-      }, BEAT_MS);
-    }
-
-    function handleUmbrellaAction(targetOpen) {
-      // 未開始訓練時，允許學生自由試按體驗開合動畫
-      if (!isRunning) {
-        playActionSound(targetOpen);
-        setUmbrellaState(targetOpen);
-        return;
-      }
-
-      // 預備拍期間或正處理出錯重來時，忽略按鍵
-      if (isCountingIn || isHandlingMistake || currentBeatIndex < 0) {
-        return;
-      }
-
-      const beatIdx = currentBeatIndex;
-      const expectedOpen = shouldBeOpenOnBeat(beatIdx);
-
-      // 規則 1：嚴格禁止重複按相同狀態（已打開不可再按打開、已關閉不可再按關閉）
-      if (targetOpen && isUmbrellaOpen) {
-        triggerMistake(beatIdx, `第 ${beatIdx + 1} 拍出錯：傘子已經是打開狀態，無需再按打開！`);
-        return;
-      }
-      if (!targetOpen && !isUmbrellaOpen) {
-        triggerMistake(beatIdx, `第 ${beatIdx + 1} 拍出錯：傘子已經是關閉狀態，無需再按關閉！`);
-        return;
-      }
-
-      // 規則 2：檢查該拍是否應該轉成該狀態
-      if (targetOpen && !expectedOpen) {
-        triggerMistake(beatIdx, `第 ${beatIdx + 1} 拍出錯：此拍不應打開傘子！`);
-        return;
-      }
-      if (!targetOpen && expectedOpen) {
-        triggerMistake(beatIdx, `第 ${beatIdx + 1} 拍出錯：此拍應保持打開，不應關閉傘子！`);
-        return;
-      }
-
-      // 操作正確！
-      playActionSound(targetOpen);
-      setUmbrellaState(targetOpen);
-    }
-
-    function triggerMistake(beatIdx, reason) {
-      clearTimers();
-      isHandlingMistake = true;
-      playErrorSound();
-
-      // 標記出錯方格並輕微震動畫面
-      const errSq = document.getElementById(`beat-sq-${beatIdx}`);
-      if (errSq) {
-        errSq.classList.remove('is-active');
-        errSq.classList.add('is-error');
       }
 
       mainContainer.classList.remove('shake-screen');
@@ -833,71 +715,246 @@
       showStatusPopup({
         type: 'error',
         title: reason,
-        subtitle: '傘子即將重設為關閉，並自動由 4 拍預備拍從頭開始…'
+        subtitle: '傘子已重設為關閉，1.3 秒後自動由 4 拍預備拍從頭開始…'
       });
 
       restartTimer = setTimeout(() => {
-        if (isRunning) {
-          startTraining();
-        }
-      }, 1300);
+        hideStatusPopup();
+        startTraining(false);
+      }, 1350);
     }
 
-    function handleTrainingComplete() {
+    function startTraining(preview = false) {
+      clearTimers();
+      hideStatusPopup();
+      initAudio();
+
+      isPreviewMode = preview;
+      isRunning = true;
+      currentBeatIndex = -1;
+      setUmbrellaState(false);
+      updateStartStopButtonUI();
+
+      if (isPreviewMode) {
+        // 隱藏預覽模式：不檢查傘子開合，立即從第 1 拍開始播放節拍
+        isCountIn = false;
+        hideCountInPopup();
+        advanceToBeat(0);
+      } else {
+        // 正式盲測模式：必備 4 拍預備拍，開始後立即清除方格亮燈提示
+        isCountIn = true;
+        countInBeat = 0;
+        updateBeatGridHighlights();
+        runCountInStep();
+      }
+    }
+
+    function stopTraining() {
       clearTimers();
       isRunning = false;
-      isCountingIn = false;
+      isPreviewMode = false;
+      isCountIn = false;
       currentBeatIndex = -1;
-      updateStartStopButton();
-      playSuccessSound();
+      countInBeat = 0;
+      hideCountInPopup();
+      hideStatusPopup();
+      setUmbrellaState(false);
+      updateStartStopButtonUI();
+      updateBeatGridHighlights();
+    }
 
+    function runCountInStep() {
+      if (!isRunning || !isCountIn) return;
+
+      countInBeat += 1;
+      if (countInBeat <= 4) {
+        showCountInPopup(countInBeat);
+        playClickSound('countin');
+        beatTimer = setTimeout(runCountInStep, BEAT_DURATION_MS);
+      } else {
+        // 4 拍預備拍結束，正式進入第 1 拍（index 0）
+        isCountIn = false;
+        hideCountInPopup();
+        advanceToBeat(0);
+      }
+    }
+
+    function advanceToBeat(beatIndex) {
+      if (!isRunning) return;
+
+      // 在進入下一拍前，先結算上一拍結束時的傘子開合狀態是否正確（非預覽模式）
+      if (!isPreviewMode && beatIndex > 0) {
+        const prevIdx = beatIndex - 1;
+        const expectedPrevOpen = shouldBeOpenOnBeat(prevIdx, selectedCode);
+        if (isUmbrellaOpen !== expectedPrevOpen) {
+          const missMsg = expectedPrevOpen
+            ? `第 ${prevIdx + 1} 拍出錯：漏按「打開傘子」！`
+            : `第 ${prevIdx + 1} 拍出錯：漏按「關閉傘子」！`;
+          triggerErrorAndRestart(missMsg, prevIdx);
+          return;
+        }
+      }
+
+      // 檢查是否已完成所有拍子
+      if (beatIndex >= CHOREOGRAPHY.length) {
+        finishTraining();
+        return;
+      }
+
+      currentBeatIndex = beatIndex;
+      updateBeatGridHighlights();
+
+      // 自動捲動確保目前拍子在可視範圍內
+      const activeSq = document.getElementById(`beat-sq-${beatIndex}`);
+      if (activeSq) {
+        activeSq.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+
+      // 節拍器音效（每 4 拍第 1 拍為重拍）
+      playClickSound(beatIndex % 4 === 0 ? 'accent' : 'normal');
+
+      // 排程下一拍
+      beatTimer = setTimeout(() => {
+        advanceToBeat(beatIndex + 1);
+      }, BEAT_DURATION_MS);
+    }
+
+    function finishTraining() {
+      clearTimers();
+      const wasPreview = isPreviewMode;
+      isRunning = false;
+      isPreviewMode = false;
+      isCountIn = false;
+      currentBeatIndex = -1;
+      updateStartStopButtonUI();
+      updateBeatGridHighlights();
+
+      if (wasPreview) {
+        setUmbrellaState(false);
+        return;
+      }
+
+      playClickSound('success');
       showStatusPopup({
         type: 'success',
-        title: `恭喜代號 ${selectedCode} 全數過關！`,
-        subtitle: `已成功以 ${BPM} BPM 零失誤完成全部 ${CHOREOGRAPHY.length} 拍純盲測訓練。`,
-        actionText: '再練一次',
-        onAction: () => startTraining()
+        title: `恭喜代號 ${selectedCode} 全程盲測過關！`,
+        subtitle: `順利完成全部 ${CHOREOGRAPHY.length} 拍（88 BPM）零失誤！`,
+        actionLabel: '再練一次',
+        onAction: () => startTraining(false)
       });
     }
 
     // =========================================================================
-    // 9. 事件監聽綁定與初始化
+    // 9. 玩家點擊「打開傘子」與「關閉傘子」嚴格判定
+    // =========================================================================
+    function handleUmbrellaAction(actionType) {
+      // actionType: 'open' | 'close'
+      const wantsOpen = actionType === 'open';
+
+      // 預覽模式下僅視覺切換，不作任何出錯判定
+      if (isPreviewMode) {
+        setUmbrellaState(wantsOpen);
+        return;
+      }
+
+      // 未開始訓練時允許自由測試手感，但不能重複按同一狀態
+      if (!isRunning) {
+        if (wantsOpen && isUmbrellaOpen) return;
+        if (!wantsOpen && !isUmbrellaOpen) return;
+        setUmbrellaState(wantsOpen);
+        return;
+      }
+
+      // 1. 狀態防呆：已打開不可再按打開；已關閉不可再按關閉
+      if (wantsOpen && isUmbrellaOpen) {
+        triggerErrorAndRestart('操作出錯：傘子已經是打開狀態，無需再按打開！');
+        return;
+      }
+      if (!wantsOpen && !isUmbrellaOpen) {
+        triggerErrorAndRestart('操作出錯：傘子已經是關閉狀態，無需再按關閉！');
+        return;
+      }
+
+      // 2. 若在預備拍 1~3 拍太早偷跑（允許預備拍第 4 拍後半拍搶拍進入第 1 拍）
+      if (isCountIn) {
+        if (countInBeat < 4) {
+          triggerErrorAndRestart(`太早操作！目前仍在「預備 ${countInBeat}」，請等預備 4 結束後再開始！`, 0);
+          return;
+        }
+        // 在預備拍第 4 拍搶拍準備第 1 拍：檢查第 1 拍是否真的需要打開
+        const beat0NeedsOpen = shouldBeOpenOnBeat(0, selectedCode);
+        if (wantsOpen !== beat0NeedsOpen) {
+          triggerErrorAndRestart('第 1 拍出錯：代號 ' + selectedCode + ' 在第 1 拍不應打開傘子！', 0);
+          return;
+        }
+        setUmbrellaState(wantsOpen);
+        return;
+      }
+
+      // 3. 正式進行中的當拍檢查
+      const targetOpen = shouldBeOpenOnBeat(currentBeatIndex, selectedCode);
+      if (wantsOpen !== targetOpen) {
+        const wrongMsg = wantsOpen
+          ? `第 ${currentBeatIndex + 1} 拍出錯：代號 ${selectedCode} 在這一拍應該保持關閉！`
+          : `第 ${currentBeatIndex + 1} 拍出錯：代號 ${selectedCode} 在這一拍應該保持打開！`;
+        triggerErrorAndRestart(wrongMsg, currentBeatIndex);
+        return;
+      }
+
+      // 操作正確！更新傘子狀態
+      setUmbrellaState(wantsOpen);
+    }
+
+    // =========================================================================
+    // 10. 事件監聽綁定
     // =========================================================================
     openCodeModalBtn.addEventListener('click', openCodeModal);
     closeCodeModalBtn.addEventListener('click', closeCodeModal);
     codeModal.addEventListener('click', (e) => {
-      if (e.target === codeModal) {
-        closeCodeModal();
-      }
+      if (e.target === codeModal) closeCodeModal();
     });
 
     startStopBtn.addEventListener('click', () => {
       if (isRunning) {
         stopTraining();
       } else {
-        startTraining();
+        startTraining(false);
       }
     });
 
-    openUmbrellaBtn.addEventListener('click', () => handleUmbrellaAction(true));
-    closeUmbrellaBtn.addEventListener('click', () => handleUmbrellaAction(false));
+    hiddenPreviewBtn.addEventListener('click', () => {
+      if (isRunning && isPreviewMode) {
+        stopTraining();
+      } else {
+        startTraining(true);
+      }
+    });
+
+    openUmbrellaBtn.addEventListener('click', () => handleUmbrellaAction('open'));
+    closeUmbrellaBtn.addEventListener('click', () => handleUmbrellaAction('close'));
 
     statusCloseBtn.addEventListener('click', () => {
       hideStatusPopup();
-      if (!isRunning) {
-        setUmbrellaState(false);
-        updateBeatGridPreview();
-      }
+      setUmbrellaState(false);
     });
 
-    // 鍵盤快捷鍵（Space 開始／停止、A 打開傘子、D 關閉傘子）
+    // 鍵盤快捷鍵：Space 開始／停止、A 打開傘子、D 關閉傘子
     document.addEventListener('keydown', (e) => {
       if (e.repeat) return;
 
-      // 代號彈窗開啟時不觸發訓練快捷鍵
+      // 若選擇代號彈窗開啟中，支援直接按數字鍵選擇
       if (!codeModal.classList.contains('hidden')) {
         if (e.key === 'Escape') {
           closeCodeModal();
+          return;
+        }
+        const codes = getAvailableStudentCodes();
+        if (codes.includes(e.key)) {
+          selectedCode = e.key;
+          updateSelectedCodeUI();
+          closeCodeModal();
+          if (isRunning) stopTraining();
+          else updateBeatGridHighlights();
         }
         return;
       }
@@ -907,31 +964,28 @@
         if (isRunning) {
           stopTraining();
         } else {
-          startTraining();
+          startTraining(false);
         }
       } else if (e.key === 'a' || e.key === 'A') {
         e.preventDefault();
-        handleUmbrellaAction(true);
+        handleUmbrellaAction('open');
       } else if (e.key === 'd' || e.key === 'D') {
         e.preventDefault();
-        handleUmbrellaAction(false);
+        handleUmbrellaAction('close');
       }
     });
 
-    // 初始化畫面
-    function init() {
+    // =========================================================================
+    // 11. 網頁載入初始化
+    // =========================================================================
+    window.onload = function () {
       const codes = getAvailableStudentCodes();
-      selectedCode = codes[0];
-      headerCodeBadge.textContent = selectedCode;
-      playerCodeLabel.textContent = selectedCode;
+      selectedCode = codes[0] || "1";
+      updateSelectedCodeUI();
       setUmbrellaState(false);
-      renderCodeModalGrid();
       renderBeatGrid();
-      // 載入時自動彈出「選擇學生代號」視窗
-      codeModal.classList.remove('hidden');
-    }
-
-    init();
+      openCodeModal(); // 進入畫面自動彈出選擇學生代號視窗
+    };
   </script>
 </body>
 </html>
